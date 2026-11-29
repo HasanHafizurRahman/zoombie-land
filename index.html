@@ -49610,7 +49610,8 @@ var init_shared = __esmMin((() => {
 		uWind: { value: new Vector4(.8, .6, 1, .5) },
 		uNoiseTex: { value: null },
 		uAmbSky: { value: new Color(.2, .22, .25) },
-		uAmbGround: { value: new Color(.05, .055, .04) }
+		uAmbGround: { value: new Color(.05, .055, .04) },
+		uWeather: { value: new Vector4(0, 0, 0, 0) }
 	};
 	GLSL_COMMON = `
 #ifndef VM_COMMON
@@ -49630,6 +49631,7 @@ uniform vec4 uWind;
 uniform sampler2D uNoiseTex;
 uniform vec3 uAmbSky;
 uniform vec3 uAmbGround;
+uniform vec4 uWeather;
 // hemispherical ambient radiance for a world-space normal
 vec3 vmAmbient(vec3 n) { return mix(uAmbGround, uAmbSky, n.y * 0.5 + 0.5); }
 
@@ -51593,6 +51595,296 @@ var DYN_MIN = .5;
 	C.shadowmap_pars_fragment = (cut > 0 ? src.slice(0, cut) : src).replaceAll("return mix( 1.0, shadow, shadowIntensity );", "return mix( 1.0, shadow, shadowIntensity * ( 1.0 - smoothstep( 0.86, 0.985, max( abs( shadowCoord.x * 2.0 - 1.0 ), abs( shadowCoord.y * 2.0 - 1.0 ) ) ) ) );") + (cut > 0 ? src.slice(cut) : "");
 }
 var PREPASS_LAYER = 4;
+var RAIN_VS = `
+${GLSL_COMMON}
+attribute vec4 aSeed;
+uniform vec3 uCamPos;
+uniform vec3 uRainVel;
+varying vec2 vUv;
+varying float vAlpha;
+void main() {
+  vUv = position.xy;
+  vec3 span = vec3(19.0, 12.0, 19.0);
+  vec3 center = uCamPos + vec3(0.0, 2.5, 0.0);
+  vec3 phase = aSeed.xyz * span + uRainVel * (uTime * aSeed.w);
+  vec3 wp = center + mod(phase - center + span * 0.5, span) - span * 0.5;
+  vec3 toCam = uCamPos - wp;
+  float dist = length(toCam);
+  vec3 vDir = normalize(uRainVel);
+  vec3 side = cross(vDir, toCam / max(dist, 0.01));
+  float sl = length(side);
+  side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
+  float w = mix(0.0075, 0.021, clamp(dist / 10.0, 0.0, 1.0));
+  float len = (0.36 + 0.15 * aSeed.w) * (0.65 + 0.35 * uWeather.x);
+  vec3 p = wp + side * (position.x * w) + vDir * (position.y * len);
+  float nearF = smoothstep(1.2, 2.6, dist);
+  float farF = 1.0 - smoothstep(5.8, 10.2, dist);
+  float roofF = smoothstep(-2.0, 0.0, wp.y);
+  vAlpha = uWeather.x * nearF * farF * roofF * (0.20 + 0.12 * aSeed.w);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+var RAIN_FS = `
+${GLSL_COMMON}
+varying vec2 vUv;
+varying float vAlpha;
+void main() {
+  float ux = 1.0 - abs(vUv.x * 2.0);
+  float uy = smoothstep(0.5, 0.15, abs(vUv.y));
+  float a = vAlpha * ux * ux * uy;
+  if (a < 0.004) discard;
+  vec3 col = uAmbSky * 1.45 + uFogColor * 0.85 + uSunColor * 0.04;
+  gl_FragColor = vec4(col, a);
+}`;
+var WEATHER_STATES = {
+	clear: {
+		overcast: 0, rain: 0, wet: 0, gap: 1,
+		coverage: .19, extinction: .036, weatherBias: 0, erosion: .62,
+		sunIntensity: 8.5, sunTint: [1, .89, .72], sunDisc: [60, 55, 46], sunE: [13, 11.8, 10.3],
+		ambTop: [.3, .38, .52], ambBot: [.12, .14, .18],
+		skyZenith: [.07, .2, .62], skyHorizon: [.42, .58, .86], ambient: .42,
+		fogColor: [.33, .46, .7], fogSun: [1, .9, .74],
+		haze: [125e-6, 1 / 1200, 0], mist: [.0012, 1 / 5, -2],
+		cloudMin: .05, wind: [.8, .6, 1, .5],
+		rayScale: 1, volScale: 1, sat: 1.04, vibScale: 1, conScale: 1, exp: 1
+	},
+	gloomy: {
+		overcast: 1, rain: 0, wet: .16, gap: .42,
+		coverage: .62, extinction: .054, weatherBias: .08, erosion: .56,
+		sunIntensity: 3.1, sunTint: [.86, .88, .92], sunDisc: [14, 15, 16], sunE: [6.2, 6.4, 6.7],
+		ambTop: [.34, .39, .46], ambBot: [.07, .085, .105],
+		skyZenith: [.16, .21, .29], skyHorizon: [.39, .45, .53], ambient: .48,
+		fogColor: [.35, .41, .49], fogSun: [.6, .62, .65],
+		haze: [165e-6, 1 / 1100, 0], mist: [.0017, 1 / 5.5, -1.5],
+		cloudMin: .22, wind: [.85, .55, 1.35, .65],
+		rayScale: .3, volScale: 1.15, sat: .9, vibScale: .6, conScale: .97, exp: .96
+	},
+	drizzle: {
+		overcast: 1, rain: 1, wet: .85, gap: .22,
+		coverage: .75, extinction: .064, weatherBias: .14, erosion: .52,
+		sunIntensity: 2, sunTint: [.78, .83, .9], sunDisc: [7, 8, 9.5], sunE: [4.4, 4.7, 5.2],
+		ambTop: [.29, .33, .39], ambBot: [.055, .068, .085],
+		skyZenith: [.13, .17, .24], skyHorizon: [.35, .4, .47], ambient: .46,
+		fogColor: [.32, .37, .44], fogSun: [.52, .55, .6],
+		haze: [200e-6, 1 / 1e3, 0], mist: [.0022, 1 / 6, -1.2],
+		cloudMin: .28, wind: [.85, .55, 1.55, .72],
+		rayScale: 0, volScale: 1.25, sat: .84, vibScale: .48, conScale: .96, exp: .94
+	}
+};
+var WEATHER_CYCLE = [
+	{ state: "clear", hold: 28, blend: 22 },
+	{ state: "gloomy", hold: 30, blend: 20 },
+	{ state: "drizzle", hold: 35, blend: 22 },
+	{ state: "gloomy", hold: 23, blend: 22 }
+];
+var WEATHER_PERIOD = WEATHER_CYCLE.reduce((s, x) => s + x.hold + x.blend, 0);
+var Weather = class {
+	constructor(engine) {
+		this.engine = engine;
+		this.mode = "dynamic";
+		this.clock = 0;
+		this.stateName = "clear";
+		this.rain = 0;
+		this.wet = 0;
+		this.overcast = 0;
+		this._gapBase = [ .6, .35, .35 ];
+		this._cur = {
+			...WEATHER_STATES.clear,
+			sunTint: [...WEATHER_STATES.clear.sunTint],
+			sunDisc: [...WEATHER_STATES.clear.sunDisc],
+			sunE: [...WEATHER_STATES.clear.sunE],
+			ambTop: [...WEATHER_STATES.clear.ambTop],
+			ambBot: [...WEATHER_STATES.clear.ambBot],
+			skyZenith: [...WEATHER_STATES.clear.skyZenith],
+			skyHorizon: [...WEATHER_STATES.clear.skyHorizon],
+			fogColor: [...WEATHER_STATES.clear.fogColor],
+			fogSun: [...WEATHER_STATES.clear.fogSun],
+			haze: [...WEATHER_STATES.clear.haze],
+			mist: [...WEATHER_STATES.clear.mist],
+			wind: [...WEATHER_STATES.clear.wind]
+		};
+		this._blendFrom = null;
+		this._blendT = 1;
+		this._blendDur = 2.5;
+		this._lastEnvOvercast = 0;
+		this._lastEnvTime = -10;
+		this._initRain();
+	}
+	_initRain() {
+		const n = MOBILE ? 260 : 420;
+		const geo = new InstancedBufferGeometry();
+		geo.setAttribute("position", new Float32BufferAttribute([
+			-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0
+		], 3));
+		geo.setIndex([0, 1, 2, 0, 2, 3]);
+		const seeds = new Float32Array(n * 4);
+		for (let i = 0; i < n; i++) {
+			seeds[i * 4] = Math.random();
+			seeds[i * 4 + 1] = Math.random();
+			seeds[i * 4 + 2] = Math.random();
+			seeds[i * 4 + 3] = .85 + Math.random() * .35;
+		}
+		geo.setAttribute("aSeed", new InstancedBufferAttribute(seeds, 4));
+		geo.instanceCount = n;
+		this.rainU = {
+			uCamPos: { value: new Vector3() },
+			uRainVel: { value: new Vector3(.7, -8.8, .5) }
+		};
+		const mat = new ShaderMaterial({
+			vertexShader: RAIN_VS,
+			fragmentShader: RAIN_FS,
+			uniforms: bindShared(this.rainU),
+			transparent: true,
+			depthWrite: false,
+			side: 2
+		});
+		const mesh = new Mesh(geo, mat);
+		mesh.frustumCulled = false;
+		mesh.castShadow = false;
+		mesh.receiveShadow = false;
+		mesh.renderOrder = 48;
+		mesh.visible = false;
+		mesh.name = "rain-streaks";
+		this.rainMesh = mesh;
+		this.engine.scene.add(mesh);
+	}
+	setMode(mode = "dynamic", sync = false) {
+		const valid = mode === "dynamic" || mode in WEATHER_STATES ? mode : "dynamic";
+		if (valid === this.mode && !sync) return;
+		this.mode = valid;
+		if (valid === "dynamic") {
+			this.clock = this.stateName === "drizzle" ? 100 : this.stateName === "gloomy" ? 50 : 0;
+			this._blendFrom = null;
+			this._blendT = 1;
+			return;
+		}
+		const target = WEATHER_STATES[valid];
+		this.stateName = valid;
+		if (sync) {
+			this._copyState(this._cur, target);
+			this._blendFrom = null;
+			this._blendT = 1;
+			this.wet = target.wet;
+			this._apply(true);
+			if (this.engine.sky.slots.size) {
+				this.engine.sky.update(this.engine.time, true);
+				this.engine.sky.updateEnvironment(this.engine.scene);
+				this._lastEnvOvercast = this.overcast;
+			}
+		} else {
+			this._blendFrom = this._cloneState(this._cur);
+			this._blendT = 0;
+		}
+	}
+	_cloneState(s) {
+		const o = { ...s };
+		for (const k of ["sunTint", "sunDisc", "sunE", "ambTop", "ambBot", "skyZenith", "skyHorizon", "fogColor", "fogSun", "haze", "mist", "wind"]) o[k] = [...s[k]];
+		return o;
+	}
+	_copyState(dst, src) {
+		for (const k in src) if (Array.isArray(src[k])) {
+			for (let i = 0; i < src[k].length; i++) dst[k][i] = src[k][i];
+		} else dst[k] = src[k];
+	}
+	_mixState(out, a, b, k) {
+		for (const key in a) {
+			const va = a[key], vb = b[key];
+			if (Array.isArray(va)) {
+				for (let i = 0; i < va.length; i++) out[key][i] = va[i] + (vb[i] - va[i]) * k;
+			} else out[key] = va + (vb - va) * k;
+		}
+	}
+	_sampleCycle(t) {
+		let rem = ((t % WEATHER_PERIOD) + WEATHER_PERIOD) % WEATHER_PERIOD;
+		for (let i = 0; i < WEATHER_CYCLE.length; i++) {
+			const seg = WEATHER_CYCLE[i], next = WEATHER_CYCLE[(i + 1) % WEATHER_CYCLE.length];
+			if (rem < seg.hold) {
+				this._copyState(this._cur, WEATHER_STATES[seg.state]);
+				this.stateName = seg.state;
+				return;
+			}
+			rem -= seg.hold;
+			if (rem < seg.blend) {
+				const k = .5 - .5 * Math.cos(Math.PI * (rem / seg.blend));
+				this._mixState(this._cur, WEATHER_STATES[seg.state], WEATHER_STATES[next.state], k);
+				this.stateName = k < .5 ? seg.state : next.state;
+				return;
+			}
+			rem -= seg.blend;
+		}
+	}
+	reapply() {
+		this._apply(true);
+	}
+	_apply(forcePost = false) {
+		const s = this._cur, e = this.engine, sky = e.sky, p = sky.params;
+		this.rain = s.rain;
+		this.overcast = s.overcast;
+		G.uWeather.value.set(this.rain, this.wet, this.overcast, 0);
+		if (this.mode === "clear" && this._blendT >= 1 && !forcePost && this.wet <= .005) {
+			this.rainMesh.visible = false;
+			return;
+		}
+		p.coverage = s.coverage;
+		p.extinction = s.extinction;
+		p.weatherBias = s.weatherBias;
+		p.erosion = s.erosion;
+		p.sunE.set(s.sunE[0], s.sunE[1], s.sunE[2]);
+		p.ambTop.set(s.ambTop[0], s.ambTop[1], s.ambTop[2]);
+		p.ambBot.set(s.ambBot[0], s.ambBot[1], s.ambBot[2]);
+		p.skyZenith.set(s.skyZenith[0], s.skyZenith[1], s.skyZenith[2]);
+		p.skyHorizon.set(s.skyHorizon[0], s.skyHorizon[1], s.skyHorizon[2]);
+		for (let i = 0; i < 3; i++) p.gaps[i].w = this._gapBase[i] * s.gap;
+		sky.domeUniforms.uSunDisc.value.set(s.sunDisc[0], s.sunDisc[1], s.sunDisc[2]);
+		sky.ambTarget = s.ambient;
+		e.ambient = s.ambient;
+		e.sunTint.setRGB(s.sunTint[0], s.sunTint[1], s.sunTint[2]);
+		e.sunIntensity = s.sunIntensity;
+		e._applySun();
+		G.uFogColor.value.setRGB(s.fogColor[0], s.fogColor[1], s.fogColor[2]);
+		G.uFogSunColor.value.setRGB(s.fogSun[0], s.fogSun[1], s.fogSun[2]);
+		G.uHaze.value.set(s.haze[0], s.haze[1], s.haze[2]);
+		G.uMist.value.set(s.mist[0], s.mist[1], s.mist[2]);
+		G.uCloudShadowMin.value = s.cloudMin;
+		G.uWind.value.set(s.wind[0], s.wind[1], s.wind[2], s.wind[3]);
+		const ps = e.post.settings, q = e.q;
+		ps.rayStrength = (q.rayStrength ?? .05) * s.rayScale;
+		ps.volStrength = (q.volStrength ?? .7) * s.volScale;
+		ps.saturation = s.sat;
+		ps.vibrance = (q.vibrance ?? .25) * s.vibScale;
+		ps.contrast = (q.contrast ?? 1.14) * s.conScale;
+		ps.exposure = s.exp;
+		this.rainMesh.visible = this.rain > .008;
+		if (this.rainMesh.visible) {
+			this.rainU.uCamPos.value.copy(e.camera.position);
+			this.rainU.uRainVel.value.set(s.wind[0] * s.wind[2] * 1.4, -8.8, s.wind[1] * s.wind[2] * 1.4);
+		}
+	}
+	update(dt) {
+		if (this.mode === "dynamic") {
+			this.clock += dt;
+			this._sampleCycle(this.clock);
+		} else if (this._blendT < 1 && this._blendFrom) {
+			this._blendT = Math.min(1, this._blendT + dt / this._blendDur);
+			const k = .5 - .5 * Math.cos(Math.PI * this._blendT);
+			this._mixState(this._cur, this._blendFrom, WEATHER_STATES[this.mode], k);
+		}
+		const targetWet = this._cur.wet;
+		const rate = targetWet > this.wet ? 1 / 24 : 1 / 32;
+		this.wet += (targetWet - this.wet) * Math.min(1, dt * rate * 3);
+		if (Math.abs(targetWet - this.wet) < .002) this.wet = targetWet;
+		this._apply();
+		const sky = this.engine.sky;
+		if (Math.abs(this.overcast - this._lastEnvOvercast) >= .14 && this.engine.time - this._lastEnvTime > 6) {
+			const k = Math.floor(sky.time / sky.period);
+			const slot = sky.slots.get(k);
+			if (slot && slot.done) {
+				sky.updateEnvironment(this.engine.scene);
+				this._lastEnvOvercast = this.overcast;
+				this._lastEnvTime = this.engine.time;
+			}
+		}
+	}
+};
 var Engine = class {
 	constructor(canvas, qualityName = "high") {
 		this.canvas = canvas;
@@ -51656,6 +51948,7 @@ var Engine = class {
 		});
 		this.scene.add(this.sky.dome);
 		this.sky.ambTarget = this.ambient;
+		this.weather = new Weather(this);
 		this.post = new PostFX(renderer);
 		this.time = 0;
 		this.renderScale = this.q.scale;
@@ -51697,6 +51990,7 @@ var Engine = class {
 		this.sky.setPanoSize(this.q.pano);
 		this._flushTargets();
 		this.resize(this.outW, this.outH);
+		this.weather?.reapply();
 	}
 	_flushTargets() {
 		for (const rt of (this._rts || /* @__PURE__ */ new Map()).values()) {
@@ -51989,7 +52283,7 @@ var Engine = class {
 		if (!f.hide || f.hide.length < 3 && ++f.tries % 120 === 0) {
 			f.hide = [];
 			this.scene.traverse((o) => {
-				if (/^(grass-|clutter|stones|river-water|shrubs|dead-wood)/.test(o.name)) f.hide.push(o);
+				if (/^(grass-|clutter|stones|river-water|shrubs|dead-wood|rain-streaks)/.test(o.name)) f.hide.push(o);
 			});
 		}
 		vc.fov = cam.fov;
@@ -52058,6 +52352,8 @@ var Engine = class {
 		if (output && this._gov && this._gov.k !== 0) this._step(0);
 		this.time += dt;
 		G.uTime.value = this.time;
+		if (!output && dt > 0) this.weather?.update(dt);
+		else if (this.weather?.rainMesh?.visible) this.weather.rainU.uCamPos.value.copy(this.camera.position);
 		this.sky.camAlt = Math.max(1, this.camera.position.y + 2);
 		this.sky.update(this.time, this.syncSky === true);
 		this._updateShadowRig();
@@ -52292,6 +52588,15 @@ function enhance(material, opts = {}) {
 		shader.vertexShader = shader.vertexShader.replace("#include <common>", `#include <common>\n${GLSL_COMMON}\nvarying vec3 vmWorldPos;\n${opts.vertexPars || ""}`).replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>\n${opts.vertexNormal || ""}`).replace("#include <begin_vertex>", `#include <begin_vertex>\n${opts.vertexBegin || ""}`).replace("#include <project_vertex>", `#include <project_vertex>\n${WORLD_POS_VERTEX}`);
 		let fs = shader.fragmentShader.replace("#include <common>", `#include <common>\n${GLSL_COMMON}\nvarying vec3 vmWorldPos;\n${opts.fragmentPars || ""}`).replace("#include <lights_fragment_begin>", LIGHTS_BEGIN);
 		if (opts.surface) fs = fs.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${opts.surface}`);
+		if (!String(opts.key || "").startsWith("terrain")) fs = fs.replace("#include <lights_fragment_begin>", `#ifdef STANDARD
+if (uWeather.y > 0.005) {
+  vec3 wmN = normalize(inverseTransformDirection(normal, viewMatrix));
+  float wmUp = uWeather.y * smoothstep(0.2, 0.85, wmN.y) * (1.0 - metalnessFactor);
+  diffuseColor.rgb *= 1.0 - wmUp * 0.22;
+  roughnessFactor = mix(roughnessFactor, max(0.12, roughnessFactor * 0.45), wmUp);
+}
+#endif
+#include <lights_fragment_begin>`);
 		if (opts.ao) fs = fs.replace("#include <aomap_fragment>", `#include <aomap_fragment>\n{ float vmAO = ${opts.ao}; reflectedLight.indirectDiffuse *= vmAO; reflectedLight.indirectSpecular *= vmAO; }`);
 		if (opts.emissive) fs = fs.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n${opts.emissive}`);
 		if (!opts.noFog) fs = fs.replace("#include <fog_fragment>", "gl_FragColor.rgb = vmApplyFog( gl_FragColor.rgb, cameraPosition, vmWorldPos );");
@@ -52608,6 +52913,11 @@ ${MEADOW_GLSL}
   float cav = smoothstep(0.22, 0.55, ln.b);
   vmTerrainAO = mix(1.0, L.ao, 0.8) * mix(0.55, 1.0, cav);
   vmSpec = clamp(max(max(wM, wRoad), max(max(wC, wRb), max(wBed, wR))) + puddle + wet, 0.12, 1.0);
+  if (uWeather.y > 0.005) {
+    diffuseColor.rgb *= mix(1.0, 0.72, uWeather.y * clamp(vmSpec * 1.35, 0.18, 1.0));
+    roughnessFactor = clamp(mix(roughnessFactor, 0.18, uWeather.y * smoothstep(0.15, 0.9, vmSpec) * 0.68), 0.03, 1.0);
+    vmSpec = mix(vmSpec, 1.0, uWeather.y * 0.65);
+  }
 }`;
 	FAR_FRAG_PARS = `
 ${LAYER_LIB}
@@ -52847,12 +53157,12 @@ void vmFetch(highp sampler2DArray t, vec2 uv, vec2 gx, vec2 gy, float w, inout v
   float nStrength = mix(1.35, 0.55, smoothstep(40.0, 260.0, dist));
   vec3 Nw = normalize(vec3(N0.x - Ln.x * nStrength * N0.y, N0.y, N0.z - Ln.y * nStrength * N0.y));
   normal = normalize((viewMatrix * vec4(Nw, 0.0)).xyz);
-  diffuseColor.rgb = col;
-  roughnessFactor = clamp(rough, 0.03, 1.0);
+  diffuseColor.rgb = col * mix(1.0, 0.72, uWeather.y * clamp(B.w * 1.35, 0.18, 1.0));
+  roughnessFactor = clamp(mix(rough, 0.18, uWeather.y * smoothstep(0.15, 0.9, B.w) * 0.68), 0.03, 1.0);
   metalnessFactor = 0.0;
   float cav = smoothstep(0.22, 0.55, ln.b);
   vmTerrainAO = C.r * mix(0.55, 1.0, cav);
-  vmSpec = B.w;
+  vmSpec = mix(B.w, 1.0, uWeather.y * 0.65);
 }`;
 	Terrain = class Terrain {
 		static async load(engine, onProgress = () => {}) {
@@ -55129,6 +55439,15 @@ vec3 skyRefl(vec3 d) {
   vec2 uv = vec2(az / (2.0 * WPI) + 0.5, v);
   return mix(textureLod(uPanoA, uv, 0.0).rgb, textureLod(uPanoB, uv, 0.0).rgb, uBlend);
 }
+vec2 rainRing(vec2 xz, float t, float scale) {
+  vec2 g = xz * scale, id = floor(g), f = fract(g);
+  vec2 h = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5453);
+  float ph = fract(t + h.x);
+  vec2 d = f - (0.28 + 0.44 * h);
+  float r = length(d), rad = ph * 0.46;
+  float env = (1.0 - ph) * smoothstep(0.0, 0.12, ph) * exp(-pow((r - rad) * 18.0, 2.0));
+  return (d / max(r, 0.001)) * sin((r - rad) * 42.0) * env;
+}
 void main() {
   vec2 xz = vWorld.xz;
   if (max(abs(xz.x), abs(xz.y)) > 511.5) discard;
@@ -55171,6 +55490,10 @@ void main() {
   vec2 g = (gA * 1.5 + gB * 1.1) * mix(0.4, 1.5, turb) + gS * (0.75 + 1.4 * turb);
   g /= 1.0 + dist * 0.008;
   vec2 gw = g.x * Bn + g.y * T;
+  if (uWeather.x > 0.01 && dist < 44.0) {
+    float rFade = uWeather.x * (1.0 - smoothstep(14.0, 44.0, dist));
+    gw += (rainRing(xz, uTime * 1.45, 1.35) + rainRing(xz + 4.7, uTime * 1.75 + 0.37, 2.05)) * (0.28 * rFade);
+  }
   vec3 N = normalize(vec3(gw.x, 1.0, gw.y));
 
   float NdV = max(dot(N, V), 0.0);
@@ -78915,6 +79238,49 @@ var AudioSystem = class {
 		if (!c) return;
 		if (c.state === "suspended") c.resume().catch(() => {});
 		for (const [name, w] of this.want) if (!this.loops.has(name)) this._startLoop(name, w.fade);
+		if ((this._drizzleWant ?? 0) > .01) this.setDrizzle(this._drizzleWant);
+	}
+	setDrizzle(k) {
+		this._drizzleWant = k = Math.max(0, Math.min(1, k));
+		if (!this.ctx || !this.bus) return;
+		if (!this._drizzle) {
+			if (k <= .01) return;
+			const c = this.ctx, sr = c.sampleRate, len = sr * 3, buf = c.createBuffer(1, len, sr), d = buf.getChannelData(0);
+			let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+			for (let i = 0; i < len; i++) {
+				const w = Math.random() * 2 - 1;
+				b0 = .99886 * b0 + w * .0555179;
+				b1 = .99332 * b1 + w * .0750759;
+				b2 = .969 * b2 + w * .153852;
+				b3 = .8665 * b3 + w * .3104856;
+				b4 = .55 * b4 + w * .5329522;
+				b5 = -.7616 * b5 - w * .016898;
+				const pink = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * .5362) * .045;
+				b6 = w * .115926;
+				d[i] = pink + (Math.random() < .0022 ? (Math.random() - .5) * .28 : 0);
+			}
+			const src = c.createBufferSource();
+			src.buffer = buf;
+			src.loop = true;
+			const hp = c.createBiquadFilter();
+			hp.type = "highpass";
+			hp.frequency.value = 340;
+			const lp = c.createBiquadFilter();
+			lp.type = "lowpass";
+			lp.frequency.value = 2600;
+			const gain = c.createGain();
+			gain.gain.value = 0;
+			src.connect(hp);
+			hp.connect(lp);
+			lp.connect(gain);
+			gain.connect(this.bus.ambient);
+			src.start();
+			this._drizzle = {
+				src,
+				gain
+			};
+		}
+		this._drizzle.gain.gain.setTargetAtTime(k * .28, this.ctx.currentTime, .4);
 	}
 	setVolumes(v) {
 		Object.assign(this.vol, v);
@@ -80057,6 +80423,7 @@ var Game = class {
 	pause() {
 		if (this.state === "playing") {
 			this._stopVitals();
+			this.audio.setDrizzle?.(0);
 			this.state = "paused";
 			this.ui?.setState("paused");
 		}
@@ -80440,6 +80807,7 @@ var Game = class {
 			p.update(dt);
 			if (op) op.after(dt);
 		}
+		this.audio?.setDrizzle?.(this.engine.weather?.rain ?? 0);
 		this.crowT -= dt;
 		if (this.crowT <= 0) {
 			this.crowT = 16 + Math.random() * 30;
@@ -81968,6 +82336,7 @@ var DEFAULTS = {
 	fov: 72,
 	sensitivity: 1,
 	invertY: false,
+	weather: "dynamic",
 	master: .8,
 	music: .55,
 	sfx: .9,
@@ -82157,6 +82526,13 @@ var UI = class {
           <div class="row"><span>Quality</span>
             <span class="seg" data-key="quality" title="">
               ${QUALITY_CHOICES.map((c) => `<button type="button" data-v="${c.id}">${c.label}</button>`).join("")}
+            </span></div>
+          <div class="row"><span>Weather</span>
+            <span class="seg" data-key="weather" title="">
+              <button type="button" data-v="dynamic">Dynamic</button>
+              <button type="button" data-v="clear">Clear</button>
+              <button type="button" data-v="gloomy">Gloomy</button>
+              <button type="button" data-v="drizzle">Drizzle</button>
             </span></div>
           <label class="row"><span>Render scale</span><input type="range" min="0.5" max="1" step="0.05" data-key="renderScale"><output></output></label>
           <label class="row"><span>Dynamic resolution<small>Lowers the render scale for a moment when the frame rate drops</small></span><input type="checkbox" data-key="dynamicRes"></label>
@@ -88253,6 +88629,7 @@ async function boot() {
 	const settings = loadSettings();
 	const firstRun = !AUTO && !params.get("q") && !hasSavedSettings();
 	if (params.get("q")) settings.quality = params.get("q");
+	if (params.get("weather")) settings.weather = params.get("weather");
 	let game = null, engine = null;
 	const touchMode = () => document.body.classList.contains("touch");
 	const lock = () => {
@@ -88278,6 +88655,10 @@ async function boot() {
 			if (!engine.dynamicRes) engine.resize(engine.outW, engine.outH);
 		}
 		if (k === "grain" || k === "all") engine.post.settings.grain = settings.grain ? .012 : 0;
+		if (k === "quality" || k === "renderScale" || k === "weather" || k === "all") {
+			if (k === "weather") engine.weather?.setMode(AUTO ? params.get("weather") || "clear" : settings.weather || "dynamic", true);
+			else engine.weather?.reapply();
+		}
 		if (game && (k === "master" || k === "music" || k === "sfx" || k === "all")) game.audio.setVolumes({
 			master: settings.master,
 			music: settings.music,
@@ -88352,6 +88733,7 @@ async function boot() {
 	await nextFrame();
 	engine = new Engine(canvas, settings.quality);
 	engine.renderScale = engine.q.scale * (AUTO ? 1 : settings.renderScale);
+	engine.weather.setMode(AUTO ? params.get("weather") || "clear" : settings.weather || "dynamic", true);
 	G.uNoiseTex.value = makeNoiseTexture(256, 11);
 	const portrait = () => MOBILE && window.innerHeight > window.innerWidth * 1.05;
 	const resize = () => {
@@ -88565,6 +88947,7 @@ async function boot() {
 		step,
 		progress,
 		operation: game.operation,
+		weather: engine.weather,
 		cam(x, y, z, lx, ly, lz, ground = false) {
 			engine.camera.position.set(x, ground ? terrain.heightAt(x, z) + y : y, z);
 			engine.camera.lookAt(lx, ly, lz);
