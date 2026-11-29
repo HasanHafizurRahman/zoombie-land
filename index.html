@@ -54088,12 +54088,12 @@ function createLayout() {
 		x: 70,
 		z: -103,
 		rot: .06,
-		w: 25,
-		d: 11.5,
-		towerSize: 5.6
+		w: 20.5,
+		d: 9.5,
+		towerSize: 4.6
 	};
-	church.towerX = church.x - Math.cos(church.rot) * (church.w / 2 + 1.4) + Math.sin(church.rot) * -(church.d / 2 - 2.2);
-	church.towerZ = church.z - Math.sin(church.rot) * (church.w / 2 + 1.4) - Math.cos(church.rot) * -(church.d / 2 - 2.2);
+	church.towerX = church.x - Math.cos(church.rot) * (church.w / 2 + 1.4 * .82) + Math.sin(church.rot) * -(church.d / 2 - 2.2 * .82);
+	church.towerZ = church.z - Math.sin(church.rot) * (church.w / 2 + 1.4 * .82) - Math.cos(church.rot) * -(church.d / 2 - 2.2 * .82);
 	const originalBridgeStation = sBridge;
 	let channelStation = s => s;
 	const waterLevel = s => -.0052 * (channelStation(s)-originalBridgeStation);
@@ -59187,6 +59187,57 @@ function schoolNameboard(b) {
 	local.add(minar);
 	return frontage;
 }
+function teaStallSignboard(c, ground) {
+	const cs = Math.cos(c.rot), sn = Math.sin(c.rot);
+	let yb = 1e9;
+	for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
+		yb = Math.min(yb, ground(c.x + u * c.w / 2 * cs - v * c.d / 2 * sn, c.z + u * c.w / 2 * sn + v * c.d / 2 * cs));
+	}
+	const cv = document.createElement("canvas");
+	cv.width = 512; cv.height = 256;
+	const g = cv.getContext("2d");
+	g.fillStyle = "#c8a45c";
+	g.fillRect(0, 0, 512, 256);
+	g.strokeStyle = "#4d2f1c";
+	g.lineWidth = 10;
+	g.strokeRect(12, 12, 488, 232);
+	g.fillStyle = "rgba(85,48,24,0.22)";
+	for (const [rx, ry, rr] of [[42, 34, 24], [460, 210, 30], [115, 224, 18], [410, 48, 20]]) {
+		g.beginPath(); g.arc(rx, ry, rr, 0, Math.PI * 2); g.fill();
+	}
+	g.textAlign = "center";
+	g.fillStyle = "#5b1812";
+	g.font = 'bold 88px "Noto Sans Bengali", "Nirmala UI", sans-serif';
+	g.fillText("চা স্টল", 256, 124);
+	g.fillStyle = "#2b1c12";
+	g.font = 'bold 34px "Noto Sans Bengali", "Nirmala UI", sans-serif';
+	g.fillText("চা • বিস্কুট • পান", 256, 198);
+	const map = new CanvasTexture(cv);
+	map.colorSpace = SRGBColorSpace;
+	const mat = enhance(new MeshStandardMaterial({
+		map,
+		roughness: .9,
+		metalness: .05,
+		polygonOffset: true,
+		polygonOffsetFactor: -1,
+		polygonOffsetUnits: -1
+	}), { key: "tea-signboard" });
+	const local = new Group();
+	local.name = "tea-stall-signboard";
+	local.position.set(c.x, yb, c.z);
+	local.rotation.y = -c.rot;
+	const holder = new Group();
+	holder.position.set(-1.06, 2.02, .98);
+	holder.rotation.z = .075;
+	const front = new Mesh(new PlaneGeometry(.56, .28), mat);
+	front.position.z = .0105;
+	const back = new Mesh(new PlaneGeometry(.56, .28), mat);
+	back.position.z = -.0115;
+	back.rotation.y = Math.PI;
+	holder.add(front, back);
+	local.add(holder);
+	return local;
+}
 
 const BENGALI_GRAFFITI_SPECS = [
 	{
@@ -60337,7 +60388,7 @@ var init_house = __esmMin((() => {
 }));
 // Village mosque: three domes above a rectangular hall and an attached minaret.
 function buildMosque(B,b) {
-	const mb=B.mb, cb=B.cb, hw=b.w/2, hd=b.d/2;
+	const mb=B.mb, cb=B.cb, hw=b.w/2, hd=b.d/2, s=.82;
 	mb.xf(b.x,b.baseY,b.z,b.rot);
 	if(cb) cb.xf(b.x,b.baseY,b.z,b.rot);
 	const ivory=[1.6,1.63,1.41], jade=[.28,.90,.69], gold=[1.65,1.14,.48];
@@ -60346,10 +60397,10 @@ function buildMosque(B,b) {
 		mb.abox(x0,y0,z0,x1,y1,z1);
 		if(cb) cb.box(x0,y0,z0,x1,y1,z1);
 	};
-	const height=5.55;
+	const height=4.55, th=.40;
 	// Pointed arcade. Front and rear faces share the same arch cutout as the collider.
 	function arcade(fr,bays,open){
-		const bay=fr.L/bays, th=.48;
+		const bay=fr.L/bays;
 		const face=(u,y,d)=>FP(fr,u,y,d);
 		const span=(u0,u1,base0,base1,top,tint)=>{
 			const side=d=>[face(u0,base0,d),face(u1,base1,d),face(u1,top,d),face(u0,top,d)];
@@ -60363,27 +60414,42 @@ function buildMosque(B,b) {
 			if(cb) cb.hex(f,r);
 		};
 		for(let k=0;k<bays;k++){
-			const left=k*bay,right=left+bay,mid=(left+right)/2,rad=Math.min(1.46,bay*.37);
+			const left=k*bay,right=left+bay,mid=(left+right)/2,rad=Math.min(1.46*s,bay*.37);
 			span(left,mid-rad,-1,-1,height,ivory);
 			span(mid+rad,right,-1,-1,height,ivory);
-			if(!open) span(mid-rad,mid+rad,-1,-1,1.20,ivory);
-			const arch=t=>2.48+1.76*Math.sqrt(Math.max(0,1-((Math.abs(t)+.34)/1.34)**2));
+			if(!open) span(mid-rad,mid+rad,-1,-1,1.20*s,ivory);
+			const arch=t=>2.48*s+1.76*s*Math.sqrt(Math.max(0,1-((Math.abs(t)+.34)/1.34)**2));
 			for(let j=0;j<16;j++){
 				const a=j/8-1,c=(j+1)/8-1,u=mid+rad*a,v=mid+rad*c;
 				span(u,v,arch(a),arch(c),height,ivory);
 				mb.set(11,jade);
-				mb.quadM(face(u,arch(a),-.014),face(v,arch(c),-.014),
-					face(v,arch(c)+.14,-.014),face(u,arch(a)+.14,-.014),[fr.nx,0,fr.nz]);
+				mb.quadM(face(u,arch(a),-.014*s),face(v,arch(c),-.014*s),
+					face(v,arch(c)+.14*s,-.014*s),face(u,arch(a)+.14*s,-.014*s),[fr.nx,0,fr.nz]);
 			}
 		}
 	}
-	arcade(mkFrame(-hw,hd,hw,hd,0,1,.48),5,true);
-	arcade(mkFrame(hw,-hd,-hw,-hd,0,-1,.48),5,false);
-	arcade(mkFrame(-hw,-hd+.48,-hw,hd-.48,-1,0,.48),3,true);
-	arcade(mkFrame(hw,hd-.48,hw,-hd+.48,1,0,.48),3,false);
-	block(-hw-.14,height-.12,-hd-.14,hw+.14,height+.13,hd+.14,ivory);
-	for(const z of [-hd,hd-.18]) block(-hw,height+.12,z,hw,height+.50,z+.18,jade);
-	for(const x of [-hw,hw-.18]) block(x,height+.12,-hd+.18,x+.18,height+.50,hd-.18,jade);
+	const southFr=mkFrame(-hw,hd,hw,hd,0,1,th), westFr=mkFrame(-hw,-hd+th,-hw,hd-th,-1,0,th);
+	arcade(southFr,5,true);
+	arcade(mkFrame(hw,-hd,-hw,-hd,0,-1,th),5,false);
+	arcade(westFr,3,true);
+	arcade(mkFrame(hw,hd-th,hw,-hd+th,1,0,th),3,false);
+	b.doors=[];
+	const addDoors=(fr,bays,skipK=-1)=>{
+		const bay=fr.L/bays, c=Math.cos(b.rot), sn=Math.sin(b.rot);
+		const nx=fr.nx*c-fr.nz*sn, nz=fr.nx*sn+fr.nz*c;
+		for(let k=0;k<bays;k++){
+			if(k===skipK) continue;
+			const u=(k+.5)*bay, rad=Math.min(1.46*s,bay*.37);
+			const lx=fr.ox+fr.ux*u-fr.nx*(th/2), lz=fr.oz+fr.uz*u-fr.nz*(th/2);
+			b.doors.push({x:b.x+lx*c-lz*sn,z:b.z+lx*sn+lz*c,nx,nz,w:rad*2});
+		}
+	};
+	addDoors(southFr,5);
+	addDoors(westFr,3,2);
+	const ov=.14*s, roofTop=height+.13*s, parW=.18*s, parH=.50*s;
+	block(-hw-ov,height-.12*s,-hd-ov,hw+ov,roofTop,hd+ov,ivory);
+	for(const z of [-hd,hd-parW]) block(-hw,height+.12*s,z,hw,height+parH,z+parW,jade);
+	for(const x of [-hw,hw-parW]) block(x,height+.12*s,-hd+parW,x+parW,height+parH,hd-parW,jade);
 	// Turn a radius/height profile around a vertical axis, including its collision shell.
 	function turn(x,z,profile,tint,n=32){
 		mb.set(11,tint);
@@ -60400,24 +60466,24 @@ function buildMosque(B,b) {
 		}
 	}
 	function dome(x,z,y,r){
-		turn(x,z,[[r*.85,y],[r*.85,y+.46],[r*.91,y+.48],[r*.91,y+.57]],ivory);
+		turn(x,z,[[r*.85,y],[r*.85,y+.46*s],[r*.91,y+.48*s],[r*.91,y+.57*s]],ivory);
 		const shape=[[.89,0],[.98,.13],[1,.28],[.97,.51],[.86,.72],[.68,.91],[.43,1.08],[.20,1.20],[.045,1.32]];
-		turn(x,z,shape.map(([a,h])=>[a*r,y+.55+h*r]),jade);
-		const tip=y+.55+1.32*r;
-		turn(x,z,[[r*.055,tip-.05],[r*.075,tip+.08],[.027,tip+.42],[.012,tip+.50]],gold,12);
+		turn(x,z,shape.map(([a,h])=>[a*r,y+.55*s+h*r]),jade);
+		const tip=y+.55*s+1.32*r;
+		turn(x,z,[[r*.055,tip-.05*s],[r*.075,tip+.08*s],[.027*s,tip+.42*s],[.012*s,tip+.50*s]],gold,12);
 	}
-	for(const x of [-7.5,0,7.5]) dome(x,0,height+.13,x===0?3.45:2.65);
-	const tx=-hw-1.4,tz=hd-2.2;
-	turn(tx,tz,[[1.93,-1],[1.93,.64],[1.68,.83],[1.33,9.5],[1.83,9.87],[1.83,10.12],[1.13,10.13],[.92,15.86],[1.37,16.18],[1.37,16.37],[.85,16.38],[.85,18.42]],ivory,24);
-	for(const [y,r] of [[3.4,1.60],[9.97,1.85],[16.25,1.38],[18.38,.94]])
-		turn(tx,tz,[[r,y],[r,y+.12]],jade,24);
-	dome(tx,tz,18.42,1.09);
+	for(const x of [-7.5*s,0,7.5*s]) dome(x,0,roofTop,x===0?3.45*s:2.65*s);
+	const tx=-hw-1.4*s,tz=hd-2.2*s;
+	turn(tx,tz,[[1.93*s,-1],[1.93*s,.64*s],[1.68*s,.83*s],[1.33*s,9.5*s],[1.83*s,9.87*s],[1.83*s,10.12*s],[1.13*s,10.13*s],[.92*s,15.86*s],[1.37*s,16.18*s],[1.37*s,16.37*s],[.85*s,16.38*s],[.85*s,18.42*s]],ivory,24);
+	for(const [y,r] of [[3.4*s,1.60*s],[9.97*s,1.85*s],[16.25*s,1.38*s],[18.38*s,.94*s]])
+		turn(tx,tz,[[r,y],[r,y+.12*s]],jade,24);
+	dome(tx,tz,18.42*s,1.09*s);
 	// A gilded crescent above the central dome, open toward the right.
-	const cy=height+.13+.55+1.32*3.45+.50+.28;
+	const cy=roofTop+.55*s+1.32*(3.45*s)+.50*s+.28*s;
 	mb.set(11,gold);
 	for(let i=0;i<28;i++){
 		const a=.71+(2*Math.PI-1.42)*i/28,c=.71+(2*Math.PI-1.42)*(i+1)/28;
-		const rim=(t,inner)=>[.39*Math.cos(t)+(inner?.12:0),cy+(inner?.315:.39)*Math.sin(t),0];
+		const rim=(t,inner)=>[(.39*Math.cos(t)+(inner?.12:0))*s,cy+(inner?.315:.39)*s*Math.sin(t),0];
 		const face=[rim(a,false),rim(c,false),rim(c,true),rim(a,true)];
 		mb.quadM(...face,[0,0,1]); mb.quadM(...face,[0,0,-1]);
 	}
@@ -61236,64 +61302,219 @@ function obb$4(mb, cb, cx, cy, cz, hx, hy, hz, yaw = 0, o = {}) {
 		]);
 	}
 }
-function fountain(mb, cb, gl, rng) {
-	const R1 = 2.48, R2 = 1.98, n = 8;
-	const seg1 = 2 * R1 * Math.tan(Math.PI / n) * .5;
-	const seg2 = 2 * R2 * Math.tan(Math.PI / n) * .5;
-	const chipped = rng.int(0, 7);
-	for (let k = 0; k < n; k++) {
-		const a = (k + .5) / n * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), yaw = a + Math.PI / 2;
-		const x1 = ca * (R1 - .14), z1 = sa * (R1 - .14), y01 = Math.min(gl(x1, z1), 0) - .25;
-		mb.set(LY.stone_masonry, [
-			.95,
-			.93,
-			.88
-		]);
-		obb$4(mb, cb, x1, (y01 + .22) / 2, z1, seg1 + .04, (.22 - y01) / 2, .22, yaw, {
-			tile: 2,
-			uo: k * .29
-		});
-		const x2 = ca * (R2 - .12), z2 = sa * (R2 - .12), y02 = Math.min(gl(x2, z2), 0) - .2;
-		const top = k === chipped ? .49 : .56;
-		mb.set(LY.stone_blocks, STONE);
-		obb$4(mb, cb, x2, (y02 + top) / 2, z2, seg2 + .03, (top - y02) / 2, .16, yaw, {
-			tile: 2,
-			uo: k * .37
-		});
-		mb.set(LY.stone_blocks, [
-			1.18,
-			1.15,
-			1.09
-		]);
-		obb$4(mb, null, x2, top + .04, z2, seg2 + .09, .045, .23, yaw, {
-			tile: 2,
-			uo: k * .21
-		});
+function fountain(mb, cbW, cbS, gl, rng) {
+	const g = (x, z) => gl(x, z);
+	const roofAt = (x, z) => 2.18 + (z + .1) * .20 - .025 * x;
+	const turn = (x, z, profile, layer, tint, n = 14) => {
+		mb.set(layer, tint);
+		for (let j = 1; j < profile.length; j++) {
+			const [ra, ya] = profile[j - 1], [rb, yb] = profile[j];
+			for (let k = 0; k < n; k++) {
+				const a = k * Math.PI * 2 / n, c = (k + 1) * Math.PI * 2 / n, mid = (a + c) / 2;
+				const pt = (r, y, t) => [x + r * Math.cos(t), y, z + r * Math.sin(t)];
+				if (ra < 1e-4 && rb >= 1e-4) {
+					mb.tri([x, ya, z], pt(rb, yb, a), pt(rb, yb, c), [0, -1, 0], [.5, .5], [0, 0], [1, 0]);
+				} else if (rb < 1e-4 && ra >= 1e-4) {
+					mb.tri([x, yb, z], pt(ra, ya, c), pt(ra, ya, a), [0, 1, 0], [.5, .5], [0, 0], [1, 0]);
+				} else {
+					const nx = (yb - ya) * Math.cos(mid), ny = ra - rb, nz = (yb - ya) * Math.sin(mid);
+					mb.quadM(pt(ra, ya, c), pt(ra, ya, a), pt(rb, yb, a), pt(rb, yb, c), [nx, ny, nz], 1);
+				}
+			}
+		}
+	};
+	// Raised brick & mud-plaster plinth (ভিটা)
+	mb.set(LY.stone_masonry, [.78, .64, .52]);
+	mb.abox(-1.32, -.25, -1.05, 1.32, .09, .72, { tile: 2, skip: 2 });
+	mb.set(LY.plaster_damaged, [.58, .46, .35]);
+	mb.abox(-1.29, .06, -1.02, 1.29, .13, .69, { tile: 2, skip: 2 });
+	mb.set(LY.stone_blocks, STONE);
+	mb.abox(-1.30, -.22, .68, 1.30, .08, .82, { tile: 2, skip: 2 });
+	if (cbS) cbS.box(-1.32, -.25, -1.05, 1.32, .13, .82);
+	// Corner timber posts & bamboo mid-studs
+	const corners = [
+		[-1.22, -.92],
+		[1.22, -.92],
+		[-1.22, .58],
+		[1.22, .58]
+	];
+	for (const [x, z] of corners) {
+		const y0 = Math.min(g(x, z), 0) - .28, h = roofAt(x, z) - .02;
+		mb.set(LY.wood_beam, BEAM);
+		obb$4(mb, cbW, x, (y0 + h) / 2, z, .05, (h - y0) / 2, .05, 0, { tile: 2, uo: x * 1.3 });
 	}
-	mb.set(LY.stone_masonry, [
-		.95,
-		.93,
-		.88
-	]);
-	mb.abox(-1.85, -.2, -1.85, 1.85, .22, 1.85, {
-		tile: 3,
-		skip: 2
-	});
-	mb.set(LY.dirt_mud, [
-		.54,
-		.44,
-		.32
-	]);
-	mb.abox(-1.55, .18, -1.55, 1.55, .44, 1.55, {
-		tile: 2,
-		skip: 2
-	});
-	cb.box(-1.55, -.2, -1.55, 1.55, .56, 1.55);
-	for (let q = 0; q < 3; q++) {
-		const a = chipped * Math.PI * .25 + rng.range(-.35, .35), r = R1 + .35 + rng.range(0, .45);
-		const xx = Math.cos(a) * r, zz = Math.sin(a) * r;
-		mb.set(LY.stone_blocks, STONE);
-		obb$4(mb, null, xx, gl(xx, zz) + .06, zz, .18, .06, .12, rng.range(0, 3), { tile: 2 });
+	const BAMBOO = [1.14, 1.03, .66];
+	mb.set(LY.wood_beam, BAMBOO);
+	for (const [x, z] of [[0, -.92], [-1.22, -.17], [1.22, -.17]]) {
+		const h = roofAt(x, z) - .02;
+		mb.beam([x, .10, z], [x, h, z], .062, .062);
+	}
+	// Top wall plates & sloped roof rafters
+	mb.set(LY.wood_beam, OLD);
+	mb.beam([-1.26, roofAt(-1.26, -.92) - .03, -.92], [1.26, roofAt(1.26, -.92) - .03, -.92], .07, .07);
+	mb.beam([-1.26, roofAt(-1.26, .58) - .03, .58], [1.26, roofAt(1.26, .58) - .03, .58], .07, .07);
+	for (const x of [-1.22, -.40, .40, 1.22]) {
+		mb.beam([x, roofAt(x, -1.10) - .03, -1.10], [x, roofAt(x, .98) - .03, .98], .06, .07);
+	}
+	// Back wall weathered planks + patched corrugated tin sheet
+	mb.set(LY.wood_planks, OLD);
+	for (let k = 0; k < 7; k++) {
+		if (k === 5) continue;
+		const y = .22 + k * .26 + rng.range(-.01, .01);
+		obb$4(mb, null, rng.range(-.04, .03), y, -.92, 1.19, .11, .022, rng.range(-.012, .012), { tile: 2, uo: k * .37 });
+	}
+	mb.set(12, [.83, .87, .85]);
+	obb$4(mb, null, .66, .70, -.90, .52, .55, .014, .02, { tile: 3 });
+	if (cbW) cbW.box(-1.24, .10, -.96, 1.24, 2.02, -.88);
+	// Side half-walls & slatted upper boards
+	mb.set(LY.wood_planks, OLD);
+	obb$4(mb, cbW, -1.22, .53, -.17, .03, .42, .74, 0, { tile: 2, uo: .2 });
+	obb$4(mb, cbW, 1.22, .53, -.17, .03, .42, .74, 0, { tile: 2, uo: .6 });
+	mb.set(12, [.80, .82, .78]);
+	obb$4(mb, null, 1.24, .54, -.28, .014, .34, .46, 0, { tile: 3 });
+	mb.set(LY.wood_beam, BAMBOO);
+	for (let k = 0; k < 4; k++) {
+		const y = 1.12 + k * .24;
+		mb.beam([-1.22, y, -.90], [-1.22, y + .02, .56], .035, .055);
+	}
+	mb.set(LY.wood_planks, OLD);
+	obb$4(mb, cbW, 1.22, 1.44, -.48, .025, .48, .42, 0, { tile: 2, uo: .45 });
+	// Front skirt + serving counter (open window y=0.96..1.92) + back wall shelf
+	mb.set(LY.wood_planks, OLD);
+	obb$4(mb, cbW, 0, .51, .58, 1.20, .41, .025, 0, { tile: 2, uo: .15 });
+	mb.set(12, [.78, .79, .75]);
+	obb$4(mb, null, -.52, .48, .61, .58, .35, .012, 0, { tile: 3 });
+	mb.set(LY.wood_planks, WOOD);
+	obb$4(mb, cbW, 0, .93, .51, 1.26, .032, .23, 0, { tile: 2 });
+	mb.set(LY.wood_planks, WOOD);
+	mb.abox(-1.10, 1.26, -.88, .68, 1.31, -.66, { tile: 2 });
+	mb.set(LY.wood_beam, BEAM);
+	for (const x of [-.92, .48]) mb.beam([x, 1.02, -.88], [x, 1.26, -.68], .038, .038);
+	// Propped wooden shutter (ঝাঁপ) + bamboo prop stick (clear of left signboard)
+	const shC = [.27, 2.04, .82], shA = .50;
+	mb.set(LY.wood_planks, [.84, .77, .66]);
+	mb.obox(shC, [.89, 0, 0], [0, Math.sin(shA) * .27, Math.cos(shA) * .27], [0, Math.cos(shA) * .022, -Math.sin(shA) * .022], { tile: 2, uo: .3 });
+	if (cbW) {
+		const sp = (u, v, w) => [shC[0] + u * .89, shC[1] + v * Math.sin(shA) * .27 + w * Math.cos(shA) * .025, shC[2] + v * Math.cos(shA) * .27 - w * Math.sin(shA) * .025];
+		cbW.hex([sp(-1, -1, -1), sp(1, -1, -1), sp(1, 1, -1), sp(-1, 1, -1)], [sp(-1, -1, 1), sp(1, -1, 1), sp(1, 1, 1), sp(-1, 1, 1)]);
+	}
+	mb.set(LY.wood_beam, BAMBOO);
+	mb.beam([1.06, .96, .68], [1.04, 2.13, 1.01], .034, .034);
+	// Tilted corrugated tin roof (layer 12) + anchor bricks
+	const roofSheets = [
+		[-.94, [.88, .92, .89], .48, 0],
+		[0, [.81, .84, .80], .50, .02],
+		[.94, [.77, .79, .75], .48, -.03]
+	];
+	const rSlope = .20, rLen = Math.hypot(1.08, 1.08 * rSlope);
+	const rUz = 1.08 / rLen, rUy = 1.08 * rSlope / rLen;
+	for (const [rx, rtint, rhx, roll] of roofSheets) {
+		mb.set(12, rtint);
+		mb.obox([rx, roofAt(rx, -.03), -.03], [rhx, -.025 * rhx + roll * .05, 0], [0, rUz * .014, -rUy * .014], [0, rUy * rLen, rUz * rLen], { tile: 4, uo: rx });
+	}
+	if (cbW) {
+		const rp = (x, z, dy) => [x, roofAt(x, z) + dy, z];
+		cbW.hex([rp(-1.42, -1.12, -.02), rp(1.42, -1.12, -.02), rp(1.42, 1.05, -.02), rp(-1.42, 1.05, -.02)],
+			[rp(-1.42, -1.12, .03), rp(1.42, -1.12, .03), rp(1.42, 1.05, .03), rp(-1.42, 1.05, .03)]);
+	}
+	mb.set(LY.stone_blocks, [1.05, .58, .44]);
+	for (const [bx, bz, yaw] of [[-1.02, -.62, .28], [.92, .38, -.42]]) {
+		obb$4(mb, null, bx, roofAt(bx, bz) + .050, bz, .11, .038, .06, yaw, { tile: 2 });
+	}
+	// Clay stove (মাটির চুলা) & aluminum kettle (কেতলি) on right counter
+	const sx = .78, sz = .46, sy = .96;
+	turn(sx, sz, [[.19, sy], [.185, sy + .11], [.165, sy + .21], [.12, sy + .21], [.115, sy + .14], [0, sy + .14]], LY.plaster_old, [.64, .51, .40], 12);
+	turn(sx, sz, [[.10, sy + .142], [.10, sy + .165], [0, sy + .165]], LY.wood_charred, [.22, .20, .19], 10);
+	mb.set(LY.plaster_old, [.60, .48, .38]);
+	for (const a of [.2, 2.3, 4.4]) obb$4(mb, null, sx + Math.cos(a) * .13, sy + .215, sz + Math.sin(a) * .13, .026, .022, .026, a, { tile: 1 });
+	if (cbS) cbS.box(sx - .19, sy, sz - .19, sx + .19, sy + .22, sz + .19);
+	const ky = sy + .225;
+	turn(sx, sz, [[.08, ky], [.115, ky + .05], [.11, ky + .11], [.07, ky + .155], [.08, ky + .165], [.045, ky + .175], [0, ky + .18]], LY.slate_dark, [1.38, 1.38, 1.42], 12);
+	turn(sx, sz, [[.018, ky + .18], [.024, ky + .205], [0, ky + .21]], LY.wood_charred, [.25, .25, .25], 8);
+	mb.set(LY.slate_dark, [1.32, 1.32, 1.36]);
+	mb.beam([sx - .09, ky + .08, sz], [sx - .18, ky + .16, sz + .02], .022, .022);
+	mb.set(LY.wood_charred, CHAR);
+	mb.beam([sx, ky + .14, sz - .08], [sx, ky + .22, sz - .02], .014, .014);
+	mb.beam([sx, ky + .22, sz - .02], [sx, ky + .22, sz + .02], .014, .014);
+	mb.beam([sx, ky + .22, sz + .02], [sx, ky + .14, sz + .08], .014, .014);
+	// Tea cups (চায়ের কাপ), biscuit jars (বয়াম), biscuit tin & water drum
+	for (const [cx, cz] of [[-.18, .54], [-.06, .47]]) {
+		turn(cx, cz, [[.024, .96], [.034, 1.042], [.029, 1.042], [.022, .975], [0, .975]], 11, [1.36, 1.32, 1.24], 10);
+	}
+	mb.set(11, [1.34, 1.30, 1.22]);
+	obb$4(mb, null, .09, .992, .55, .042, .030, .030, .55, { tile: 1 });
+	turn(.20, .52, [[.055, .96], [.06, .975], [0, .975]], 11, [1.30, 1.26, 1.18], 10);
+	const jars = [
+		[-.82, .44, .96, [1.28, 1.18, .92], [1.15, .32, .28]],
+		[-.62, .48, .96, [1.22, 1.05, .78], [.35, .55, .95]],
+		[-.75, -.76, 1.31, [1.26, 1.16, .90], [1.15, .32, .28]],
+		[-.45, -.76, 1.31, [1.20, 1.04, .76], [.35, .55, .95]]
+	];
+	for (const [jx, jz, jy, bt, ct] of jars) {
+		turn(jx, jz, [[.068, jy], [.072, jy + .16], [.054, jy + .175], [0, jy + .175]], 11, bt, 10);
+		turn(jx, jz, [[.058, jy + .17], [.058, jy + .208], [0, jy + .208]], 11, ct, 10);
+	}
+	mb.set(12, [.94, .84, .64]);
+	obb$4(mb, null, .22, 1.40, -.76, .11, .09, .10, .14, { tile: 2 });
+	const dy = g(-.82, -.28) > .13 ? g(-.82, -.28) : .13;
+	turn(-.82, -.28, [[.185, dy], [.192, dy + .39], [.175, dy + .43], [.165, dy + .44], [0, dy + .44]], 11, [.38, .62, .94], 14);
+	turn(-.82, -.28, [[.194, dy + .32], [.194, dy + .36]], LY.slate_dark, [.26, .28, .32], 14);
+	if (cbS) cbS.box(-1.02, dy, -.48, -.62, dy + .44, -.08);
+	// Overturned/broken wooden bench (ভাঙা বেঞ্চ) in front of counter
+	const bx = -.10, bz = 1.15, by0 = g(bx, bz), bYaw = -.18, bRoll = 1.08;
+	const cbY = Math.cos(bYaw), sbY = Math.sin(bYaw), cbR = Math.cos(bRoll), sbR = Math.sin(bRoll);
+	const bPt = (lx, ly, lz) => {
+		const ry = ly * cbR - lz * sbR, rz = ly * sbR + lz * cbR;
+		return [bx + lx * cbY - rz * sbY, by0 + .22 + ry, bz + lx * sbY + rz * cbY];
+	};
+	const bObox = (lx, ly, lz, hx, hy, hz, layer, tint) => {
+		mb.set(layer, tint);
+		const ux = cbY * hx, uz = sbY * hx;
+		const vy = cbR * hy, vz = sbR * hy;
+		const wy = -sbR * hz, wz = cbR * hz;
+		mb.obox(bPt(lx, ly, lz), [ux, 0, uz], [-sbY * vz, vy, cbY * vz], [-sbY * wz, wy, cbY * wz], { tile: 2 });
+	};
+	bObox(0, 0, -.08, .72, .018, .07, LY.wood_planks, OLD);
+	bObox(0, 0, .08, .72, .018, .07, LY.wood_planks, OLD);
+	bObox(-.52, -.03, 0, .035, .022, .14, LY.wood_beam, BEAM);
+	bObox(.52, -.03, 0, .035, .022, .14, LY.wood_beam, BEAM);
+	for (const [lx, lz, h] of [[-.52, -.10, .34], [.52, -.10, .34], [-.52, .10, .34], [.52, .10, .14]]) {
+		bObox(lx, -h / 2 - .02, lz, .028, h / 2, .028, LY.wood_beam, BEAM);
+	}
+	if (cbW) {
+		const bp = (u, v, w) => [bx + cbY * u * .73 - sbY * w * .20, by0 + .18 + v * .19, bz + sbY * u * .73 + cbY * w * .20];
+		cbW.hex([bp(-1, -1, -1), bp(1, -1, -1), bp(1, 1, -1), bp(-1, 1, -1)], [bp(-1, -1, 1), bp(1, -1, 1), bp(1, 1, 1), bp(-1, 1, 1)]);
+	}
+	mb.set(LY.wood_planks, OLD);
+	obb$4(mb, null, .74, g(.74, 1.28) + .02, 1.28, .32, .016, .065, .42, { tile: 2 });
+	// Hanging tin signboard (wires + crooked frame/plate; Bengali CanvasTexture face mounted in build$2)
+	const signX = -1.06, signY = 2.02, signZ = .98, sRoll = .075;
+	const csR = Math.cos(sRoll), snR = Math.sin(sRoll);
+	mb.set(LY.wood_charred, [.26, .26, .28]);
+	mb.beam([signX - .19, roofAt(signX - .19, signZ), signZ], [signX - .19 * csR - .16 * snR, signY - .19 * snR + .16 * csR, signZ], .014, .014);
+	mb.beam([signX + .19, roofAt(signX + .19, signZ), signZ], [signX + .19 * csR - .16 * snR, signY + .19 * snR + .16 * csR, signZ], .014, .014);
+	mb.set(LY.slate_dark, [.42, .30, .24]);
+	mb.obox([signX, signY, signZ - .004], [csR * .315, snR * .315, 0], [-snR * .175, csR * .175, 0], [0, 0, .006], { tile: 2 });
+	mb.set(11, [1.06, .88, .50]);
+	mb.obox([signX, signY, signZ], [csR * .30, snR * .30, 0], [-snR * .16, csR * .16, 0], [0, 0, .009], { tile: 2 });
+	// Broken bricks, tile shards & weed tufts around plinth
+	for (const [dx, dz, hx, hy, hz, yaw, lay, tint] of [
+		[-1.38, .82, .11, .038, .06, .4, LY.stone_blocks, [1.05, .58, .44]],
+		[1.26, .92, .10, .035, .055, 1.1, LY.stone_blocks, [.98, .52, .40]],
+		[-1.36, -.45, .13, .016, .09, -.7, LY.roof_tiles, [1.0, .78, .65]],
+		[1.34, -.85, .12, .015, .08, .6, LY.roof_tiles, [.95, .72, .60]],
+		[.32, 1.02, .09, .032, .05, -.3, LY.stone_blocks, [1.02, .56, .42]]
+	]) {
+		mb.set(lay, tint);
+		obb$4(mb, null, dx, g(dx, dz) + hy * .65, dz, hx, hy, hz, yaw, { tile: 2 });
+	}
+	mb.set(11, [.40, .46, .22]);
+	for (const [wx, wz, s] of [[-1.34, .74, 1], [-1.34, -1.04, .9], [1.34, -1.02, 1.05], [1.34, .72, .85], [.88, .92, .75]]) {
+		const wy = g(wx, wz);
+		for (let k = 0; k < 4; k++) {
+			const a = k * .78 + wx;
+			mb.beam([wx, wy - .02, wz], [wx + Math.cos(a) * .12 * s, wy + (.14 + (k % 2) * .06) * s, wz + Math.sin(a) * .12 * s], .032 * s, .012);
+		}
 	}
 }
 function stall(mb, cb, gl, rng) {
@@ -61659,13 +61880,17 @@ function buildTown(B, mbOf, cbWood, cbStone) {
 			return B.ground(p[0], p[1]) - yb;
 		};
 		mb.xf(c.x, yb, c.z, c.rot);
-		const cb = c.type === "fountain" ? cbStone : cbWood;
-		cb.xf(c.x, yb, c.z, c.rot);
-		if (c.type === "fountain") fountain(mb, cb, gl, rng);
-		else if (c.type === "stall") stall(mb, cb, gl, rng);
-		else if (c.type === "cart") cart(mb, cb, gl, rng, false);
-		else if (c.type === "barricade") barricade(mb, cb, gl, rng);
-		else if (c.type === "fence") fence(mb, cb, gl, rng, c.w);
+		if (c.type === "fountain") {
+			cbWood.xf(c.x, yb, c.z, c.rot);
+			cbStone.xf(c.x, yb, c.z, c.rot);
+			fountain(mb, cbWood, cbStone, gl, rng);
+		} else {
+			cbWood.xf(c.x, yb, c.z, c.rot);
+			if (c.type === "stall") stall(mb, cbWood, gl, rng);
+			else if (c.type === "cart") cart(mb, cbWood, gl, rng, false);
+			else if (c.type === "barricade") barricade(mb, cbWood, gl, rng);
+			else if (c.type === "fence") fence(mb, cbWood, gl, rng, c.w);
+		}
 		n[c.type]++;
 	}
 	return n;
@@ -62611,6 +62836,8 @@ async function build$2(ctx) {
 	const school = ctx.layout.buildings.find(b => b.id === "townhall");
 	if (school) group.add(schoolNameboard(school));
 	await graffitiFontsReady;
+	const stallC = (ctx.layout.cover || []).find(c => c.type === "fountain");
+	if (stallC) group.add(teaStallSignboard(stallC, B.ground));
 	buildBuildingGraffiti(group, ctx.layout.buildings);
 	let tris = 0, verts = 0;
 	const parts = [];
@@ -66907,6 +67134,86 @@ function drawFlowers(c, rnd, w, h, kind) {
 		flowerHead(c, rnd, kind, tx, ty, kind === 0 ? 9 + rnd() * 3.5 : kind === 1 ? 10 + rnd() * 3 : 11);
 	}
 }
+function drawKashPlume(c, rnd, w, h, variant) {
+	const specs = variant === 0 ? [
+		[.50, .06, -.05, .58]
+	] : variant === 1 ? [
+		[.46, .08, -.12, .56],
+		[.72, .34, .10, .38]
+	] : [
+		[.48, .07, .09, .57],
+		[.28, .38, -.11, .36]
+	];
+	for (const [bxF, topF, leanF, headFrac] of specs) {
+		const bx = w * bxF, by = h + 3, top = h * topF;
+		const tx = clamp$8(bx + w * leanF, 36, w - 36);
+		const cx = bx + (tx - bx) * .28, cy = (by + top) * .52;
+		const pt = (t) => [
+			(1 - t) * (1 - t) * bx + 2 * (1 - t) * t * cx + t * t * tx,
+			(1 - t) * (1 - t) * by + 2 * (1 - t) * t * cy + t * t * top
+		];
+		const dir = (t) => {
+			const dx = 2 * (1 - t) * (cx - bx) + 2 * t * (tx - cx);
+			const dy = 2 * (1 - t) * (cy - by) + 2 * t * (top - cy);
+			const l = Math.hypot(dx, dy) || 1;
+			return [dx / l, dy / l];
+		};
+		c.strokeStyle = hsl(50 + rnd() * 6, 20, 68 + rnd() * 6);
+		c.lineWidth = 2.1;
+		c.beginPath();
+		c.moveTo(bx, by);
+		c.quadraticCurveTo(cx, cy, tx, top);
+		c.stroke();
+		const t0 = 1 - headFrac, steps = headFrac > .5 ? 64 : 44;
+		for (let i = 0; i < steps; i++) {
+			const u = i / (steps - 1), t = lerp$4(t0, .99, u);
+			const [px, py] = pt(t), [ux, uy] = dir(t);
+			const a0 = Math.atan2(uy, ux);
+			const env = Math.pow(Math.sin(Math.PI * Math.pow(u, .75)), .68);
+			const baseL = (16 + rnd() * 26) * (.26 + .96 * env) * (headFrac > .5 ? 1 : .72);
+			for (const sd of [-1, 1]) {
+				const spread = (.28 + rnd() * .48) * (1 - .32 * u);
+				const a = a0 + sd * spread;
+				const l1 = baseL * (.65 + rnd() * .35);
+				const mx1 = px + Math.cos(a - sd * .18) * l1 * .52, my1 = py + Math.sin(a - sd * .18) * l1 * .52;
+				const ex1 = px + Math.cos(a) * l1, ey1 = py + Math.sin(a) * l1 + 2.4 * env;
+				c.strokeStyle = hsl(40 + rnd() * 6, 22, 74 + rnd() * 8, .66 + .28 * env);
+				c.lineWidth = 1.65 + rnd() * .75;
+				c.beginPath();
+				c.moveTo(px, py);
+				c.quadraticCurveTo(mx1, my1, ex1, ey1);
+				c.stroke();
+				const wa = a + sd * (.08 + rnd() * .22);
+				const l2 = baseL * (1.02 + rnd() * .36);
+				const mx2 = px + Math.cos(wa - sd * .12) * l2 * .58, my2 = py + Math.sin(wa - sd * .12) * l2 * .58;
+				const ex2 = px + Math.cos(wa) * l2, ey2 = py + Math.sin(wa) * l2 + 3.2 * env;
+				c.strokeStyle = hsl(44, 14, 86 + rnd() * 7, .48 + .38 * env);
+				c.lineWidth = 1.0 + rnd() * .5;
+				c.beginPath();
+				c.moveTo(px, py);
+				c.quadraticCurveTo(mx2, my2, ex2, ey2);
+				c.stroke();
+			}
+		}
+	}
+}
+function drawKashSkirt(c, rnd, w, h) {
+	const list = [];
+	for (let i = 0; i < 64; i++) {
+		const u = (rnd() - .5) * 1.44;
+		const bx = w * .5 + u * w * .5;
+		const len = h * (.28 + .64 * Math.pow(rnd(), .85));
+		const lean = (u * .52 + (rnd() - .5) * .45) * len * .72;
+		const dry = rnd() < .28;
+		const cols = dry ? [hsl(44 + rnd() * 12, 28, 34 + rnd() * 10), hsl(48 + rnd() * 10, 34, 52 + rnd() * 12)] : [hsl(88 + rnd() * 14, 30, 22 + rnd() * 8), hsl(94 + rnd() * 16, 36, 36 + rnd() * 10)];
+		list.push({ bx, len, lean, wid: 4.2 + rnd() * 3.4, cols });
+	}
+	list.sort((a, b) => b.len - a.len);
+	for (const b of list) {
+		const xe = clamp$8(b.bx + b.lean, 4, w - 4);
+		drawBlade(c, b.bx, h + 3, b.len, xe - b.bx, b.wid, b.cols[0], b.cols[1]);
+	}
+}
 function makeGrassAtlas(aniso) {
 	const cv = makeCanvas(1024, 1024), c = cv.getContext("2d");
 	const rnd = rng32(1201);
@@ -66984,10 +67291,15 @@ function makeGrassAtlas(aniso) {
 		});
 	});
 	inTile(c, GT.flower[3], (w, h) => drawFlowers(c, rnd, w, h, 2));
+	inTile(c, GT.kash[0], (w, h) => drawKashPlume(c, rnd, w, h, 0));
+	inTile(c, GT.kash[1], (w, h) => drawKashPlume(c, rnd, w, h, 1));
+	inTile(c, GT.kash[2], (w, h) => drawKashPlume(c, rnd, w, h, 2));
+	inTile(c, GT.kash[3], (w, h) => drawKashSkirt(c, rnd, w, h));
 	const tex = finishAtlas(cv, [
 		...GT.tuft,
 		...GT.strip,
-		...GT.flower
+		...GT.flower,
+		...GT.kash
 	], aniso);
 	const avg = [
 		0,
@@ -67912,6 +68224,24 @@ function buildShrub(seed, tile) {
 	}
 	return gb.geometry();
 }
+function buildKashClump(seed) {
+	const rnd = rng32(seed), gb = new GB();
+	for (let k = 0; k < 3; k++) {
+		const az = k / 3 * TAU$4 + rnd() * .6, el = .38 + rnd() * .28;
+		const ax = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
+		const side = vnorm(vcross(ax, [(rnd() - .5) * .3, 1, (rnd() - .5) * .3]));
+		const len = .88 + rnd() * .34, wid = .94 + rnd() * .22, droop = .30 + rnd() * .08;
+		card(gb, [Math.cos(az) * .06, -.04, Math.sin(az) * .06], ax, side, len, wid, GT.kash[3], vnorm([ax[0] * .45, .85, ax[2] * .45]), [.34, .40, .26], [.66, .72, .52], 0, .28, 2, droop);
+	}
+	for (let k = 0; k < 5; k++) {
+		const az = k / 5 * TAU$4 + .3 + (rnd() - .5) * .55, el = 1.00 + rnd() * .26;
+		const ax = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
+		const side = vnorm(vcross(ax, [(rnd() - .5) * .3, 1, (rnd() - .5) * .3]));
+		const len = 1.75 + rnd() * .65, wid = .66 + rnd() * .20, droop = .18 + rnd() * .14;
+		card(gb, [Math.cos(az) * .08, -.08, Math.sin(az) * .08], ax, side, len, wid, GT.kash[k % 3], vnorm([Math.cos(az) * .45, .85, Math.sin(az) * .45]), [.54, .56, .46], [.86, .84, .80], .05, 1, 3, droop);
+	}
+	return gb.geometry();
+}
 function buildSnag(seed) {
 	const rnd = rng32(seed), gb = new GB();
 	const wob = [
@@ -68272,6 +68602,90 @@ function makePlantMaterial(atlas, U, rn, broad = false) {
 		depth
 	};
 }
+function makeKashMaterial(atlasTex, U, rn) {
+	const mat = new MeshLambertMaterial({
+		map: atlasTex,
+		alphaTest: .32,
+		side: 2,
+		vertexColors: true
+	});
+	mat.alphaToCoverage = true;
+	const uniforms = {
+		uCamV: U.uCam,
+		uRn: { value: rn }
+	};
+	enhance(mat, {
+		key: "veg-kash",
+		uniforms,
+		vertexPars: `
+attribute float aSway;
+uniform vec3 uCamV;
+uniform float uRn;
+varying vec2 vKash;`,
+		vertexBegin: `
+#ifdef USE_INSTANCING
+{
+  vec3 io = instanceMatrix[3].xyz;
+  float d = distance(io.xz, uCamV.xz);
+  float inR = step(d, uRn);
+  float distScale = mix(1.0, 0.65, smoothstep(uRn * 0.82, uRn, d));
+  transformed *= inR * distScale;
+  float ph = uTime * 1.45 + io.x * 0.13 + io.z * 0.17;
+  float gust = texture2D(uNoiseTex, (io.xz - uWind.xy * uTime * 2.2) / 34.0).r;
+  float flut = sin(ph) * 0.45 + sin(ph * 2.3 + position.y * 1.1) * 0.35;
+  vec2 wBend = uWind.xy * uWind.z * (0.28 + gust * 0.85 + flut * 0.18) * aSway * 0.36 * (1.0 + 0.15 * uWeather.y);
+  vec2 axX = instanceMatrix[0].xz;
+  vec2 axZ = instanceMatrix[2].xz;
+  float sx2 = max(dot(axX, axX), 0.01);
+  float sz2 = max(dot(axZ, axZ), 0.01);
+  transformed.x += dot(wBend, axX) / sx2;
+  transformed.z += dot(wBend, axZ) / sz2;
+  float sy = max(length(instanceMatrix[1].xyz), 0.5);
+  transformed.y -= dot(wBend, wBend) * 0.35 / sy;
+  vKash = vec2(aSway, d);
+}
+#else
+  vKash = vec2(aSway, 0.0);
+#endif`,
+		fragmentPars: `
+varying vec2 vKash;
+uniform float uRn;`,
+		surface: `
+{
+  float isPlume = (1.0 - step(0.75, vMapUv.x)) * smoothstep(0.15, 0.50, vKash.x);
+  vec3 plumeTint = mix(vec3(0.88, 0.90, 0.82), vec3(0.82, 0.80, 0.75), isPlume);
+  float damp = mix(1.0, 0.58, uWeather.y) * mix(1.0, 0.72, uWeather.z);
+  diffuseColor.rgb *= plumeTint * damp;
+  normal = normalize(vNormal);
+}`,
+		emissive: `
+{
+  vec3 wN = inverseTransformDirection(normal, viewMatrix);
+  vec3 Vw = normalize(cameraPosition - vmWorldPos);
+  vec3 Vd = -Vw;
+  float cs = vmCloudShadow(vmWorldPos);
+  float sunClear = 1.0 - 0.75 * uWeather.z;
+  float isPlume = (1.0 - step(0.75, vMapUv.x)) * smoothstep(0.18, 0.52, vKash.x);
+  reflectedLight.indirectDiffuse += vmAmbient(wN) * diffuseColor.rgb * mix(0.55, 0.68, isPlume);
+  float back = pow(max(dot(Vd, uSunDir), 0.0), 3.5);
+  float rim = pow(1.0 - abs(dot(wN, Vw)), 2.4);
+  float glow = (0.24 * back + 0.12 * rim) * isPlume * cs * sunClear;
+  reflectedLight.indirectDiffuse += uSunColor * diffuseColor.rgb * vec3(0.95, 0.92, 0.84) * glow;
+}`,
+		patch: (shader) => {
+			shader.fragmentShader = shader.fragmentShader.replace("#include <alphatest_fragment>", `
+{
+  float dCam = distance(vmWorldPos, cameraPosition);
+  diffuseColor.a *= 1.0 + clamp(dCam / 75.0, 0.0, 0.85);
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float fade = 1.0 - smoothstep(uRn * 0.85, uRn, vKash.y);
+  if (fade < ign) discard;
+}
+#include <alphatest_fragment>`);
+		}
+	});
+	return mat;
+}
 function bakeImpostors(renderer, kinds, atlas) {
 	const TW = 256, TH = 512;
 	const rt = new WebGLRenderTarget(TW * kinds.length, TH, {
@@ -68369,8 +68783,9 @@ async function build(ctx) {
 	}
 	if (ctx.tick) await ctx.tick(.2);
 	
+	let grassAtlas = null;
 	safe("grass", () => {
-		const atlas = makeGrassAtlas(aniso);
+		const atlas = grassAtlas = makeGrassAtlas(aniso);
 		const gAvg = groundAverage(T);
 		const uGround = T.uniforms.uMeadow || { value: gAvg.clone().multiplyScalar(.9) };
 		const uTexAvg = { value: new Vector3(atlas.avg[0], atlas.avg[1], atlas.avg[2]) };
@@ -68805,34 +69220,6 @@ async function build(ctx) {
 					],
 					bark: PT.barkC
 				})
-			},
-			{
-				name: "banyan",
-				rn: 125,
-				cap: 2,
-				clear: new Color(.026, .046, .02),
-				...broadleafKind(808, {
-					branchDepth: 3,
-					H: 10.6,
-					trunk: .48,
-					bole: .31,
-					limbs: 5,
-					limbTilt: 1.04,
-					limbLen: .28,
-					leader: false,
-					low: 2,
-					spread: 1.32,
-					fork: .42,
-					lateral: .78,
-					photo: .35,
-					droop: .55,
-					leafS: 1.65,
-					sprays: [
-						PT.spray0,
-						PT.spray2
-					],
-					bark: PT.barkD
-				})
 			}
 		];
 		const tr = clamp$8(quality.treeRange ?? 1, .3, 1);
@@ -68934,17 +69321,6 @@ async function build(ctx) {
 				q.d<P.riverHalfWidth(q.s)+8 || inCrater(x,z,2) || !farFrom(x,z,5)) continue;
 			trees.push({x,y:ground(x,z)-.14,z,s:scale,sy:.98,kind:0,rot:x*.07,tint:1.05});
 		}
-		const bot = (P.cover || []).find((c) => c.type === "fountain");
-		if (bot) trees.push({
-			x: bot.x,
-			y: ground(bot.x, bot.z) + .36,
-			z: bot.z,
-			s: 1.04,
-			sy: .96,
-			kind: 5,
-			rot: .5,
-			tint: 1.02
-		});
 		handle.trees = trees.length;
 		const m4 = new Matrix4(), qt = new Quaternion(), eu = new Euler(), v3 = new Vector3(), sc3 = new Vector3();
 		const CELL = 40, grid = /* @__PURE__ */ new Map();
@@ -69255,6 +69631,76 @@ diffuseColor.a = min(1.0, diffuseColor.a * 1.5);
 			mesh.frustumCulled = false;
 			mesh.name = "dead-wood";
 			scene.add(mesh);
+		}
+	});
+	safe("kashphul", () => {
+		if (!grassAtlas) return;
+		const maxClumps = Math.round(420 * clamp$8(.2 + .8 * (quality.grass ?? .85), .25, 1));
+		const rn = Math.round(115 * clamp$8(quality.grassRange ?? 1, .45, 1.5));
+		const [rs0, rs1] = riverLocalRange(P.river);
+		if (rs1 <= rs0) return;
+		const krnd = rng32(7319), nz = P.noise, roads = P.allRoads || P.roads || [], q1 = {};
+		const m4 = new Matrix4(), qt = new Quaternion(), eu = new Euler(), v3 = new Vector3(), sc3 = new Vector3();
+		const kash = [], spGrid = /* @__PURE__ */ new Map(), cell = 1.1;
+		const spaced = (x, z) => {
+			const gx = Math.floor(x / cell), gz = Math.floor(z / cell);
+			for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+				const list = spGrid.get((gz + dz) * 2048 + (gx + dx));
+				if (!list) continue;
+				for (const o of list) if ((o[0] - x) ** 2 + (o[1] - z) ** 2 < 1.1025) return false;
+			}
+			return true;
+		};
+		for (let i = 0; i < 8e3 && kash.length < maxClumps; i++) {
+			const s = lerp$4(rs0, rs1, krnd()), side = krnd() < .5 ? -1 : 1;
+			const colN = nz.n2(s * .028 + side * 4.7, side * 2.1);
+			if (krnd() > sstep(-.22, .32, colN)) continue;
+			const hw = P.riverHalfWidth(s);
+			const off = hw + (krnd() < .78 ? .8 + Math.pow(krnd(), 1.1) * 7.8 : 8.5 + krnd() * 5);
+			const [px, pz, tx, tz] = P.river.at(s);
+			const nx = -tz * side, nzp = tx * side;
+			const x = px + nx * off + tx * (krnd() - .5) * 2.6;
+			const z = pz + nzp * off + tz * (krnd() - .5) * 2.6;
+			if (Math.abs(x) >= 490 || Math.abs(z) >= 490) continue;
+			P.river.query(x, z, q);
+			const rdist = q.d - P.riverHalfWidth(q.s);
+			if (rdist < .6 || rdist > 13.5) continue;
+			const wl = P.waterLevel(q.s), g0 = ground(x, z);
+			if (g0 < wl + .12) continue;
+			const gmin = Math.min(g0, ground(x + .36, z), ground(x - .36, z), ground(x, z + .36), ground(x, z - .36));
+			if (gmin < wl + .04) continue;
+			const sl = Math.hypot(ground(x + 1, z) - ground(x - 1, z), ground(x, z + 1) - ground(x, z - 1)) * .5;
+			if (sl >= .65) continue;
+			T.maskAt(x, z, mk);
+			if (mk.road > .02 || mk.cobble > .02 || mk.bed > .32 || mk.rubble > .25 || mk.wet > .35 || mk.forest > .55) continue;
+			if (nearBridge(x, z, 5.5) || bldDist(x, z) < 3.5 || inCrater(x, z, 1)) continue;
+			if (roads.some((rd) => rd.path.query(x, z, q1).d < rd.halfWidth + 2.2)) continue;
+			if (!spaced(x, z)) continue;
+			const key = Math.floor(z / cell) * 2048 + Math.floor(x / cell);
+			let list = spGrid.get(key);
+			if (!list) spGrid.set(key, list = []);
+			list.push([x, z]);
+			const sc = .78 + krnd() * .44, sy = sc * (.85 + krnd() * .32);
+			eu.set((krnd() - .5) * .14, krnd() * TAU$4, (krnd() - .5) * .14, "YXZ");
+			m4.compose(v3.set(x, gmin - .06, z), qt.setFromEuler(eu), sc3.set(sc, sy, sc));
+			kash.push({
+				m: m4.clone(),
+				tint: [.92 + krnd() * .11, .92 + krnd() * .10, .89 + krnd() * .11]
+			});
+		}
+		if (kash.length) {
+			const kMat = makeKashMaterial(grassAtlas.tex, U, rn);
+			const kMesh = new InstancedMesh(buildKashClump(818), kMat, kash.length);
+			const col = new Color();
+			kash.forEach((o, i) => {
+				kMesh.setMatrixAt(i, o.m);
+				kMesh.setColorAt(i, col.setRGB(o.tint[0], o.tint[1], o.tint[2]));
+			});
+			kMesh.castShadow = false;
+			kMesh.receiveShadow = true;
+			kMesh.frustumCulled = false;
+			kMesh.name = "shrubs-kashphul";
+			scene.add(kMesh);
 		}
 	});
 	if (ctx.tick) await ctx.tick(.85);
@@ -69698,6 +70144,17 @@ var init_vegetation = __esmMin((() => {
 		].map((i) => ({
 			x: i * 256,
 			y: 512,
+			w: 256,
+			h: 256
+		})),
+		kash: [
+			0,
+			1,
+			2,
+			3
+		].map((i) => ({
+			x: i * 256,
+			y: 768,
 			w: 256,
 			h: 256
 		}))
