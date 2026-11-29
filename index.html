@@ -69530,7 +69530,7 @@ diffuseColor.a = min(1.0, diffuseColor.a * 1.5);
 		const pm = makePlantMaterial(plant.tex, U, 1e7);
 		const rnd = rng32(6151);
 		const m4 = new Matrix4(), qt = new Quaternion(), eu = new Euler(), v3 = new Vector3(), sc3 = new Vector3();
-		const green = [], white = [], placed = [];
+		const green = [], placed = [];
 		const tryShrub = (x, z, force) => {
 			T.maskAt(x, z, mk);
 			if (mk.road > .03 || mk.bed > .25 || mk.cobble > .03 || mk.rubble > .4 || mk.wet > .2) return false;
@@ -69542,7 +69542,7 @@ diffuseColor.a = min(1.0, diffuseColor.a * 1.5);
 			const s = .65 + rnd() * 1.05;
 			eu.set((rnd() - .5) * .2, rnd() * TAU$4, (rnd() - .5) * .2, "YXZ");
 			m4.compose(v3.set(x, ground(x, z), z), qt.setFromEuler(eu), sc3.set(s, s * (.8 + rnd() * .5), s));
-			(isWhite ? white : green).push({
+			if (!isWhite) green.push({
 				m: m4.clone(),
 				tint: .8 + rnd() * .4
 			});
@@ -69560,11 +69560,6 @@ diffuseColor.a = min(1.0, diffuseColor.a * 1.5);
 			if (mk.forest > .08 && mk.forest < .7) p = Math.max(p, .012);
 			if (pr < p) tryShrub(x, z, false);
 		}
-		const b = P.bridge;
-		for (let i = 0; i < 60 && white.length < 14; i++) {
-			const al = (rnd() < .5 ? -1 : 1) * (b.length / 2 - 4 + rnd() * 16), pr = (rnd() < .5 ? -1 : 1) * (4 + rnd() * 10);
-			tryShrub(b.x + b.dirx * al - b.dirz * pr, b.z + b.dirz * al + b.dirx * pr, true);
-		}
 		const mkInst = (list, geo, name, tintFn) => {
 			if (!list.length) return;
 			const mesh = new InstancedMesh(geo, pm.mat, list.length);
@@ -69580,7 +69575,6 @@ diffuseColor.a = min(1.0, diffuseColor.a * 1.5);
 			scene.add(mesh);
 		};
 		mkInst(green, buildShrub(515, PT.shrub), "shrubs", (c, t) => c.setRGB(t, t, t * .9));
-		mkInst(white, buildShrub(616, PT.blossom), "shrubs-blossom", (c, t) => c.setRGB(1, 1, 1));
 		const dead = [];
 		const addSnag = (x, z, lying) => {
 			T.maskAt(x, z, mk);
