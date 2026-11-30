@@ -83248,22 +83248,14 @@ var UI = class {
 				clearInterval(this._rotateTick);
 				this._rotateTimer = null;
 				this._rotateTick = null;
-				this._checkRotateTimeout = null;
 				if (this.state !== "playing" && this.state !== "paused") document.body.classList.remove("rotate-active");
 			};
-			const checkRotate = () => {
-				const elapsed = performance.now() - t0;
-				if (elapsed >= 5e3) {
-					finishRotateIntro();
-					return;
-				}
-				const rem = Math.max(1, Math.ceil((5e3 - elapsed) / 1e3));
+			this._rotateTick = setInterval(() => {
+				const rem = Math.max(1, Math.ceil((5e3 - (performance.now() - t0)) / 1e3));
 				if (secEl) secEl.textContent = String(rem);
-			};
-			this._rotateTick = setInterval(checkRotate, 200);
+			}, 200);
 			this._rotateTimer = setTimeout(finishRotateIntro, 5e3);
 			this._finishRotateIntro = finishRotateIntro;
-			this._checkRotateTimeout = checkRotate;
 		}
 	}
 	bakeMap(engine, layout) {
@@ -83349,7 +83341,6 @@ var UI = class {
 				this._loadRaf = 0;
 				return;
 			}
-			this._checkRotateTimeout?.();
 			const dt = Math.min(.05, (now - lastT) / 1e3);
 			lastT = now;
 			const target = this._loadTarget;
@@ -83379,7 +83370,6 @@ var UI = class {
 		this._finishRotateIntro?.();
 	}
 	progress(p, note, stageIdx) {
-		this._checkRotateTimeout?.();
 		const clamped = Math.max(.01, Math.min(1, p || 0));
 		this._loadTarget = Math.max(this._loadTarget || .01, clamped);
 		if (p >= 1) {
@@ -89401,8 +89391,8 @@ async function boot() {
 	const loadProgress = (p, label) => {
 		if (label !== void 0 && label !== loadLabel) (window.__loadStages ||= []).push([label, Math.round(performance.now())]);
 		if (label !== void 0) loadLabel = label;
-		const expect = assetStats.startBytes || (assetStats.lite ? 78e6 : 205e6);
-		loadP = Math.max(loadP, p ?? 0, Math.min(.9, assetStats.bytes / expect));
+		const expect = assetStats.startBytes || (assetStats.lite ? 48e6 : 125e6);
+		loadP = Math.max(loadP, p ?? 0, Math.min(.95, assetStats.bytes / expect));
 		if (p === 1) {
 			loadP = 1;
 			clearInterval(loadTick);
@@ -89825,10 +89815,10 @@ kbd { display: inline-grid; place-items: center; min-width: 22px; height: 22px; 
 .load-steps li.done { color: var(--accent); border-color: rgba(212, 189, 136, 0.25); background: rgba(212, 189, 136, 0.05); }
 .load-steps li.done i { background: var(--accent); }
 
-.load-tip { display: flex; align-items: baseline; gap: var(--s2); margin-top: var(--s1); padding-top: var(--s3); border-top: var(--hair) solid var(--line); font-size: var(--t-s); line-height: 1.45; color: var(--ink-3); min-height: 44px; }
+.load-tip { display: flex; align-items: baseline; gap: var(--s2); margin-top: var(--s1); padding-top: var(--s3); border-top: var(--hair) solid var(--line); font-size: var(--t-s); line-height: 1.45; color: var(--ink-3); min-height: 44px; transition: opacity 220ms var(--ease), transform 220ms var(--ease); }
+.load-tip.swap { opacity: 0; transform: translateY(3px); }
 .tip-tag { flex: none; font-size: 10px; font-weight: var(--w-bold); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); padding: 2px 7px; border-radius: var(--pill); border: var(--hair) solid rgba(212, 189, 136, 0.35); background: rgba(212, 189, 136, 0.08); }
-.tip-text { color: var(--ink-2); transition: opacity 220ms var(--ease), transform 220ms var(--ease); }
-.load-tip.swap .tip-text { opacity: 0; transform: translateY(3px); }
+.tip-text { color: var(--ink-2); }
 
 .load-orient-hint { display: none; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--pill); border: var(--hair) solid var(--line); background: rgba(20, 21, 21, 0.72); font-size: var(--t-xs); color: var(--ink-3); }
 @media (orientation: portrait) { body.mobile .load-orient-hint { display: inline-flex; } }
@@ -90269,12 +90259,8 @@ body:not(.touch) .only-touch { display: none !important; }
 body.touch .only-mouse { display: none !important; }
 
 /* ---------------------------------------------------------------- portrait on a phone */
-.rotate { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: var(--st) var(--sr) var(--sb) var(--sl); background: radial-gradient(60% 45% at 50% 45%, rgba(212, 189, 136, 0.08), transparent 70%), var(--void); text-align: center; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.25s var(--ease), visibility 0s 0.25s; }
-@media (orientation: portrait) {
-  body.mobile.rotate-active .rotate { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.25s var(--ease), visibility 0s; }
-  body.mobile.rotate-active .loading.show { opacity: 0; }
-  body.mobile .loading.show { transition: opacity 0.32s var(--ease) 0.16s, visibility 0s; }
-}
+.rotate { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: var(--st) var(--sr) var(--sb) var(--sl); background: radial-gradient(60% 45% at 50% 45%, rgba(212, 189, 136, 0.08), transparent 70%), var(--void); text-align: center; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.45s var(--ease), visibility 0s 0.45s; }
+@media (orientation: portrait) { body.mobile.rotate-active .rotate { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity 0.45s var(--ease), visibility 0s; } }
 .rotate-box { display: grid; justify-items: center; gap: var(--s3); max-width: 280px; }
 .rotate-anim { display: grid; place-items: center; margin-bottom: var(--s1); }
 .rotate svg { width: 72px; height: 72px; fill: none; stroke: var(--ink-2); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
